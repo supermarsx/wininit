@@ -221,7 +221,8 @@ if ($Update) {
 $resumeFromIndex = 0
 $isResuming = $false
 $script:PlanIdentity = (Get-FileHash -LiteralPath $configPath -Algorithm SHA256 -ErrorAction Stop).Hash + ':' +
-    (Get-FileHash -LiteralPath (Join-Path $profilesDir "$activeProfile.json") -Algorithm SHA256 -ErrorAction Stop).Hash + ':' + $activeProfile + ':' + (($allModuleNames | Where-Object { $moduleEnabled[$_] }) -join ',')
+    (Get-FileHash -LiteralPath (Join-Path $profilesDir "$activeProfile.json") -Algorithm SHA256 -ErrorAction Stop).Hash + ':' +
+    $activeProfile + ':' + (($allModuleNames | Where-Object { $moduleEnabled[$_] }) -join ',')
 if ($Resume -or (Test-Path $script:CheckpointFile)) {
     if (-not $Resume) { throw "An existing checkpoint needs explicit -Resume or manual archival." }
     $checkpoint = Get-Checkpoint
