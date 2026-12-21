@@ -7,6 +7,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Continue"
 
 # --- Globals ---
+$script:SuppressFileLog = $false
 $script:LogFile     = Join-Path $PSScriptRoot "..\wininit.log"
 $script:TotalSteps  = 0
 $script:CurrentStep = 0
@@ -141,7 +142,7 @@ function Write-Log {
     if ($script:SectionName) {
         $fileEntry = "[$ts] [$($cfg.Tag)] [$($script:SectionName)] $Message"
     }
-    Add-Content -Path $script:LogFile -Value $fileEntry
+    if (-not $script:SuppressFileLog) { Add-Content -Path $script:LogFile -Value $fileEntry }
 }
 
 # ============================================================================

@@ -1,4 +1,4 @@
-# ============================================================================
+﻿# ============================================================================
 # WinInit Test Suite: Infrastructure - Checkpoint, Rollback, Safety, Dashboard
 # Standalone test script that can run independently.
 #
@@ -212,7 +212,7 @@ if (& $shouldRun "checkpoint") {
 
     Test-Assert "Get-Checkpoint: version is 1" {
         $cp = Get-Checkpoint
-        $cp.version -eq 1
+        $cp.version -eq 2
     }
 
     # --- Test: Save-Checkpoint with ExtraData ---

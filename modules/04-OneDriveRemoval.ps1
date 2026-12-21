@@ -2,6 +2,25 @@
 # ============================================================================
 Write-Section "Section 4: OneDrive Removal" "Completely removing OneDrive and preventing reinstallation"
 
+# Refuse to detach an active account or redirect user folders. An offline
+# placeholder and the only local copy of a document are not interchangeable.
+$accountKey = 'HKCU:\Software\Microsoft\OneDrive\Accounts'
+if ((Test-Path -LiteralPath $accountKey -ErrorAction Stop) -and
+    @(Get-ChildItem -LiteralPath $accountKey -ErrorAction Stop).Count -gt 0) {
+    throw "Active OneDrive account found; refusing automated removal."
+}
+$shellKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+$shell = Get-ItemProperty -LiteralPath $shellKey -ErrorAction Stop
+$expected = @{ Personal='Documents'; Desktop='Desktop'; 'My Pictures'='Pictures';
+    'My Video'='Videos'; 'My Music'='Music'; '{374DE290-123F-4565-9164-39C4925E467B}'='Downloads' }
+foreach ($key in $expected.Keys) {
+    $value = $shell.PSObject.Properties[$key]
+    if (-not $value -or [Environment]::ExpandEnvironmentVariables([string]$value.Value) -ne
+        (Join-Path $env:USERPROFILE $expected[$key])) {
+        throw "Unknown or redirected user folder ($key); refusing automated OneDrive removal."
+    }
+}
+
 # Suppress progress bars and warnings from Appx/DISM cmdlets
 $ProgressPreference = 'SilentlyContinue'
 $WarningPreference = 'SilentlyContinue'
@@ -73,7 +92,6 @@ if ($odNeedsUninstall) {
 # -- Remove OneDrive leftover directories --
 Write-Log "Removing OneDrive leftover folders..."
 $odFolders = @(
-    "$env:USERPROFILE\OneDrive",
     "$env:LOCALAPPDATA\Microsoft\OneDrive",
     "$env:PROGRAMDATA\Microsoft OneDrive",
     "$env:SYSTEMDRIVE\OneDriveTemp",
@@ -117,24 +135,6 @@ reg delete "HKCR\*\shellex\ContextMenuHandlers\FileSyncEx" /f >$null 2>&1
 reg delete "HKCR\Directory\Background\shellex\ContextMenuHandlers\FileSyncEx" /f >$null 2>&1
 reg delete "HKCR\Directory\shellex\ContextMenuHandlers\FileSyncEx" /f >$null 2>&1
 Write-Log "OneDrive context menu entries removed" "OK"
-
-# -- Reset default save locations away from OneDrive --
-$UserShellFolders = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
-$shellDefaults = @{
-    "Personal"    = "$env:USERPROFILE\Documents"
-    "My Pictures" = "$env:USERPROFILE\Pictures"
-    "My Video"    = "$env:USERPROFILE\Videos"
-    "My Music"    = "$env:USERPROFILE\Music"
-    "{374DE290-123F-4565-9164-39C4925E467B}" = "$env:USERPROFILE\Downloads"
-    "Desktop"     = "$env:USERPROFILE\Desktop"
-}
-foreach ($key in $shellDefaults.Keys) {
-    $currentVal = (Get-ItemProperty -Path $UserShellFolders -Name $key -ErrorAction SilentlyContinue).$key
-    if ($currentVal -and $currentVal -match "OneDrive") {
-        Set-ItemProperty -Path $UserShellFolders -Name $key -Value $shellDefaults[$key] -Type ExpandString
-        Write-Log "Redirected shell folder '$key' from OneDrive to local" "OK"
-    }
-}
 
 # -- Remove OneDrive icon overlay handlers (sync status icons on files) --
 Write-Log "Removing OneDrive icon overlays..."

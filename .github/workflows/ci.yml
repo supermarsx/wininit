@@ -58,6 +58,10 @@ jobs:
         shell: pwsh
         run: ./devscripts/test.ps1 -DryRun
 
+      - name: Isolated deployment safety fixtures
+        shell: pwsh
+        run: ./tests/Test-DeploymentSafety.ps1
+
   build:
     name: Build
     needs: [format, lint, typecheck, test]
@@ -117,7 +121,7 @@ jobs:
   release:
     name: Release
     needs: [build, package]
-    if: needs.build.outputs.is_release == 'True'
+    if: needs.build.outputs.is_release == 'True' && !contains(github.event.head_commit.message, '[no release]')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5

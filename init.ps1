@@ -75,6 +75,7 @@ if (-not (Test-Path $commonLib)) {
     exit 1
 }
 . $commonLib
+$script:SuppressFileLog = $true  # Plan validation is read-only.
 
 # --- Load safety/risk indicator library ---
 $safetyLib = "$PSScriptRoot\lib\safety.ps1"
@@ -116,23 +117,6 @@ if ($Help) {
     exit 0
 }
 
-# --- Update mode (quick: just upgrade all packages) ---
-if ($Update) {
-    Write-Host ""
-    Write-Host "  WinInit - Update Mode" -ForegroundColor Cyan
-    Write-Host "  Running winget upgrade --all ..." -ForegroundColor Gray
-    Write-Host ""
-    $wingetExe = Get-Command winget -ErrorAction SilentlyContinue
-    if ($wingetExe) {
-        & winget upgrade --all --silent --accept-source-agreements --accept-package-agreements
-        Write-Host ""
-        Write-Host "  Update complete." -ForegroundColor Green
-    } else {
-        Write-Host "  ERROR: winget not found. Run full init first." -ForegroundColor Red
-    }
-    exit 0
-}
-
 # --- Load TOML config ---
 $configPath = if ($ConfigFile) { $ConfigFile } else { Join-Path $PSScriptRoot "config.toml" }
 $tomlConfig = @{}
@@ -153,6 +137,9 @@ if ($Profile) { $activeProfile = $Profile }
 $profilesDir = Join-Path $PSScriptRoot "profiles"
 $profileConfig = Read-ProfileConfig -ProfileName $activeProfile -ProfilesDir $profilesDir
 
+if (-not $profileConfig -or -not $profileConfig.modules) {
+    throw "Unknown or invalid WinInit profile; refusing to provision."
+}
 # --- Build effective module enable/disable map ---
 # Start with all enabled, then layer: profile -> config.toml -> CLI overrides
 $moduleEnabled = @{}
@@ -204,6 +191,53 @@ if ($DryRun) {
 } elseif ($tomlConfig.ContainsKey("general") -and $tomlConfig["general"].ContainsKey("dry_run")) {
     $script:DryRunMode = [bool]$tomlConfig["general"]["dry_run"]
 }
+
+# Dry runs are plans: never enter modules, update executables or checkpoint writers.
+if ($script:DryRunMode) {
+    if ($Update) { Write-Output "[DRY RUN] Would update installed winget packages." }
+    else { foreach ($m in $allModuleNames) { if ($moduleEnabled[$m]) { Write-Output "[DRY RUN] Would run $m" } } }
+    return
+}
+
+# --- Update mode (quick: just upgrade all packages) ---
+if ($Update) {
+    Write-Host ""
+    Write-Host "  WinInit - Update Mode" -ForegroundColor Cyan
+    Write-Host "  Running winget upgrade --all ..." -ForegroundColor Gray
+    Write-Host ""
+    $wingetExe = Get-Command winget -ErrorAction SilentlyContinue
+    if ($wingetExe) {
+        & winget upgrade --all --silent --accept-source-agreements --accept-package-agreements
+        Write-Host ""
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Write-Host "  Update complete." -ForegroundColor Green
+    } else {
+        Write-Host "  ERROR: winget not found. Run full init first." -ForegroundColor Red
+        exit 1
+    }
+    exit 0
+}
+
+$resumeFromIndex = 0
+$isResuming = $false
+$script:PlanIdentity = (Get-FileHash -LiteralPath $configPath -Algorithm SHA256 -ErrorAction Stop).Hash + ':' +
+    (Get-FileHash -LiteralPath (Join-Path $profilesDir "$activeProfile.json") -Algorithm SHA256 -ErrorAction Stop).Hash + ':' + $activeProfile + ':' + (($allModuleNames | Where-Object { $moduleEnabled[$_] }) -join ',')
+if ($Resume -or (Test-Path $script:CheckpointFile)) {
+    if (-not $Resume) { throw "An existing checkpoint needs explicit -Resume or manual archival." }
+    $checkpoint = Get-Checkpoint
+    if (-not $checkpoint -or $checkpoint.user -ne $env:USERNAME -or $checkpoint.computer -ne $env:COMPUTERNAME -or
+        $checkpoint.plan -ne $script:PlanIdentity -or $checkpoint.status -notin @("paused", "in_progress", "rebooting") -or
+        $checkpoint.last_completed_module -isnot [ValueType] -or $checkpoint.last_completed_module -lt -1 -or
+        $checkpoint.last_completed_module -ge $allModuleNames.Count) { throw "Checkpoint identity or plan does not match; no modules started." }
+    $resumeFromIndex = 1 + [int]$checkpoint.last_completed_module
+    $isResuming = $true
+}
+
+# Background jobs presently discard profile settings and per-app exclusions.
+# Preserve requested behavior using sequential execution until the jobs are isolated correctly.
+if ($Parallel) { Write-Warning "Using sequential execution to preserve the selected configuration."; $Parallel = $false }
+
+$script:SuppressFileLog = $false
 
 # --- Apps skip list ---
 # Merge profile + config.toml skip lists
@@ -594,8 +628,8 @@ if (-not $script:DryRunMode) {
         # Allow frequent restore points (default is 1 per 24h)
         Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore" `
             -Name "SystemRestorePointCreationFrequency" -Value 0 -Type DWord -ErrorAction SilentlyContinue
-        Checkpoint-Computer -Description "WinInit Pre-Install" -RestorePointType "MODIFY_SETTINGS" -ErrorAction SilentlyContinue
-        Write-Log "Restore point 'WinInit Pre-Install' created" "OK"
+        Checkpoint-Computer -Description "WinInit Pre-Install" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
+        Write-Log "Restore point requested; verify its availability before relying on recovery." "INFO"
     } catch {
         Write-Log "Could not create restore point: $_ (continuing anyway)" "WARN"
     }
@@ -689,29 +723,6 @@ Initialize-Rollback
 # Check for Resume from Checkpoint
 # ============================================================================
 
-$resumeFromIndex = 0
-$isResuming = $false
-if ($Resume -or (Test-Path $script:CheckpointFile)) {
-    $checkpoint = Get-Checkpoint
-    if ($checkpoint -and $checkpoint.status -in @("paused", "rebooting", "in_progress")) {
-        $resumeFromIndex = $checkpoint.last_completed_module + 1
-        $isResuming = $true
-        Write-Log "Resuming from checkpoint: module index $resumeFromIndex ($($checkpoint.last_module_file) was last completed)" "INFO"
-        Write-Host ""
-        Write-Host "  Resuming from previous run..." -ForegroundColor Cyan
-        Write-Host "  (Last completed: $($checkpoint.last_module_file))" -ForegroundColor Gray
-        Write-Host ""
-
-        # Remove RunOnce key if we were called from a reboot resume
-        if ($Resume) {
-            Unregister-RebootResume
-        }
-    } elseif ($checkpoint -and $checkpoint.status -eq "completed") {
-        Write-Log "Previous run completed successfully - starting fresh" "INFO"
-        Remove-Checkpoint
-    }
-}
-
 # ============================================================================
 # Module Execution
 # ============================================================================
@@ -754,7 +765,7 @@ if ($isResuming -and $resumeFromIndex -gt 0) {
 }
 
 # --- Parallel mode (opt-in, disabled during resume) ---
-if ($Parallel -and -not $isResuming -and (Get-Command Invoke-ModulesWithParallel -ErrorAction SilentlyContinue)) {
+if ($Parallel -and $enabledCount -eq $allModuleNames.Count -and -not $isResuming -and (Get-Command Invoke-ModulesWithParallel -ErrorAction SilentlyContinue)) {
     Write-Log "PARALLEL MODE enabled - independent modules will run concurrently" "WARN"
     if ($script:VTEnabled) {
         $c = Get-C
@@ -846,11 +857,16 @@ if ($Parallel -and -not $isResuming -and (Get-Command Invoke-ModulesWithParallel
             }
         } else {
             Write-Log "MODULE NOT FOUND: $modPath" "ERROR"
-            $skipped += $mod.file
+            $failed += $mod.file
             $modTimings += @{ name = $mod.file; duration = [timespan]::Zero; status = "SKIP" }
             if (Get-Command Update-Dashboard -ErrorAction SilentlyContinue) {
                 Update-Dashboard -ModuleIndex $modIndex -ModuleName $mod.file -Status "skipped"
             }
+        }
+
+        if ($failed.Count -gt 0) {
+            Save-Checkpoint -LastCompletedModule ($i - 1) -LastModuleFile $(if ($i -gt 0) { $modules[$i-1].file } else { "" }) -Status "paused"
+            break
         }
 
         # Save checkpoint and rollback data after each module
@@ -878,7 +894,7 @@ if ($Parallel -and -not $isResuming -and (Get-Command Invoke-ModulesWithParallel
 # Community Modules
 # ============================================================================
 
-if (Get-Command Invoke-CommunityModules -ErrorAction SilentlyContinue) {
+if (-not $script:Interrupted -and $failed.Count -eq 0 -and (Get-Command Invoke-CommunityModules -ErrorAction SilentlyContinue)) {
     $communityResults = Invoke-CommunityModules
     if ($communityResults -and $communityResults.Count -gt 0) {
         foreach ($cr in $communityResults) {
@@ -892,7 +908,7 @@ if (Get-Command Invoke-CommunityModules -ErrorAction SilentlyContinue) {
 # ============================================================================
 # Finalize Checkpoint & Rollback
 # ============================================================================
-if (-not $script:Interrupted) {
+if (-not $script:Interrupted -and $failed.Count -eq 0) {
     # All modules completed - mark checkpoint as done and clean up
     Save-Checkpoint -LastCompletedModule ($modules.Count - 1) -LastModuleFile $modules[-1].file -Status "completed"
     Save-Rollback
@@ -924,7 +940,7 @@ if (-not $script:DryRunMode) {
 $EndTime  = Get-Date
 $Duration = $EndTime - $StartTime
 $durationStr = "{0:hh\:mm\:ss}" -f $Duration
-$succeeded = $modules.Count - $failed.Count - $skipped.Count
+$succeeded = @($modTimings | Where-Object { $_.status -eq "OK" }).Count
 
 Write-Blank 2
 
@@ -1002,3 +1018,5 @@ Write-Blank
 
 # Completion sound
 Write-CompletionSound -Error:($failed.Count -gt 0)
+
+if ($failed.Count -gt 0 -or $script:Interrupted) { exit 1 }

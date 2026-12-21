@@ -3,6 +3,7 @@
 # Saves execution state to allow resuming after reboot or Ctrl+C
 # ============================================================================
 
+$script:PlanIdentity = $null
 $script:CheckpointFile = Join-Path $PSScriptRoot "..\checkpoint.json"
 
 function Save-Checkpoint {
@@ -13,7 +14,8 @@ function Save-Checkpoint {
         [hashtable]$ExtraData = @{}    # Any additional state to persist
     )
     $checkpoint = @{
-        version               = 1
+        version               = 2
+        plan                  = $script:PlanIdentity
         timestamp             = (Get-Date).ToString("o")
         last_completed_module = $LastCompletedModule
         last_module_file      = $LastModuleFile
