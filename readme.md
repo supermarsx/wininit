@@ -29,19 +29,18 @@
 
 ## Quick Start
 
-**One-liner** (paste into an elevated PowerShell window):
-
-```powershell
-irm https://raw.githubusercontent.com/supermarsx/wininit/main/install.ps1 | iex
-```
-
-Or clone and run manually:
+**Review and preview first.** In an elevated PowerShell window:
 
 ```powershell
 git clone https://github.com/supermarsx/wininit.git
 cd wininit
-.\launch.bat
+Get-Content .\config.toml
+.\init.ps1 -DryRun
 ```
+
+Review the selected profile and modules in `config.toml`, then rerun the preview if you change them. Once you have a backup and are ready to apply the reviewed configuration, run `.\launch.bat` from the same elevated window. If WinInit reports that it stopped, review the output before retrying or restarting.
+
+The older **26.3** release predates the preview safety fixes. Preview from the current source checkout instead. The quick installer (`install.ps1`) downloads the current `main` branch and starts a **live deployment**, not a preview.
 
 ## Features
 

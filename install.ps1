@@ -78,11 +78,20 @@ Write-Host "  [*] Launching WinInit..." -ForegroundColor Gray
 Write-Host ""
 
 $launchBat = Join-Path $installDir "launch.bat"
-if (Test-Path $launchBat) {
-    Set-Location $installDir
-    & $launchBat
-} else {
-    # Fallback: run init.ps1 directly
-    Set-Location $installDir
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $initScript
+# Handle the child status ourselves, including when PS7's native error mode is enabled.
+$PSNativeCommandUseErrorActionPreference = $false
+Push-Location -LiteralPath $installDir
+try {
+    if (Test-Path -LiteralPath $launchBat -PathType Leaf) {
+        & $launchBat
+    } else {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $initScript
+    }
+    $launchExit = $LASTEXITCODE
+} finally {
+    Pop-Location
+}
+if ($launchExit -ne 0) {
+    Write-Error -ErrorAction Continue "WinInit stopped or failed (exit code $launchExit). Downloaded files remain in $installDir."
+    exit $launchExit
 }

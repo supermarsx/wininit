@@ -1,4 +1,6 @@
 @echo off
+setlocal
+set "ERRORLEVEL="
 title WinInit - Windows Initialization Script
 color 0A
 mode con: cols=120 lines=9999
@@ -41,12 +43,19 @@ echo.
 timeout /t 3 /nobreak >nul
 
 :: --- Launch the main orchestrator ---
-pushd "%~dp0"
+pushd "%~dp0" || exit /b 1
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0init.ps1"
+set "WININIT_EXIT=%ERRORLEVEL%"
 popd
 
 echo.
-echo   WinInit Complete! A reboot is recommended to apply all changes.
+if "%WININIT_EXIT%"=="0" (
+    echo   WinInit Complete! A reboot is recommended to apply all changes.
+) else (
+    echo   WinInit stopped or failed ^(exit code %WININIT_EXIT%^).
+    echo   Review the output before retrying or restarting.
+)
 echo   Press any key to close this window.
 echo.
 pause
+exit /b %WININIT_EXIT%
