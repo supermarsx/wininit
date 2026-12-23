@@ -40,7 +40,7 @@ Get-Content .\config.toml
 
 Review the selected profile and modules in `config.toml`, then rerun the preview if you change them. Once you have a backup and are ready to apply the reviewed configuration, run `.\launch.bat` from the same elevated window. If WinInit reports that it stopped, review the output before retrying or restarting.
 
-The older **26.3** release predates the preview safety fixes. Preview from the current source checkout instead. The quick installer (`install.ps1`) downloads the current `main` branch and starts a **live deployment**, not a preview.
+**Do not use the 26.3 release ZIP.** It is missing a required safety library, so WinInit stops before it can preview or provision. Its launcher can still print “WinInit Complete” and suggest rebooting. Do not treat that message as success. Preview from the current source checkout instead. The quick installer (`install.ps1`) downloads the current `main` branch and starts a **live deployment**, not a preview.
 
 ## Features
 
