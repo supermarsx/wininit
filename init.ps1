@@ -638,20 +638,6 @@ if (-not $script:DryRunMode) {
     Write-Log "[DRY RUN] Would create restore point 'WinInit Pre-Install'" "INFO"
 }
 
-# --- Disable Windows Defender real-time monitoring during install ---
-# Dramatically speeds up installs, extractions, and compilations
-if (-not $script:DryRunMode) {
-    Write-Log "Temporarily disabling Defender real-time monitoring for faster installs..." "INFO"
-    try {
-        Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction Stop
-        Write-Log "Defender real-time monitoring disabled (will re-enable at end)" "OK"
-    } catch {
-        Write-Log "Could not disable Defender real-time monitoring: $_ (installs may be slower)" "WARN"
-    }
-} else {
-    Write-Log "[DRY RUN] Would disable Defender real-time monitoring" "INFO"
-}
-
 # --- Force show file extensions and hidden files IMMEDIATELY ---
 if (-not $script:DryRunMode) {
     Write-Log "Configuring Explorer: show file extensions and hidden files" "INFO"
@@ -919,19 +905,6 @@ if (-not $script:Interrupted -and $failed.Count -eq 0) {
 } else {
     # Interrupted - final rollback save (checkpoint already saved in loop)
     Save-Rollback
-}
-
-# ============================================================================
-# Re-enable Windows Defender real-time monitoring
-# ============================================================================
-if (-not $script:DryRunMode) {
-    Write-Log "Re-enabling Defender real-time monitoring..." "INFO"
-    try {
-        Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop
-        Write-Log "Defender real-time monitoring re-enabled" "OK"
-    } catch {
-        Write-Log "Could not re-enable Defender: $_ (may need manual re-enable)" "WARN"
-    }
 }
 
 # ============================================================================

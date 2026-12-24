@@ -860,19 +860,6 @@ if ($codeCmd) {
 }
 Stop-Spinner -FinalMessage "VS Code extensions verified" -Status "OK"
 
-# --- Defender Exclusions ---
-Start-Spinner "Verifying Defender exclusions..."
-try {
-    $prefs = Get-MpPreference -ErrorAction Stop
-    Verify-Item "Defender" "C:\vcpkg excluded"  { $prefs.ExclusionPath -contains "C:\vcpkg" }
-    Verify-Item "Defender" "C:\bin excluded"     { $prefs.ExclusionPath -contains "C:\bin" }
-    Verify-Item "Defender" "node.exe excluded"   { $prefs.ExclusionProcess -contains "node.exe" }
-    Verify-Item "Defender" "cargo.exe excluded"  { $prefs.ExclusionProcess -contains "cargo.exe" }
-} catch {
-    Write-Log "Defender preferences not accessible" "WARN"
-}
-Stop-Spinner -FinalMessage "Defender exclusions verified" -Status "OK"
-
 # --- Print Verification Report ---
 Write-Blank
 Write-Rule -Char "=" -Width 70 -Color "Cyan"

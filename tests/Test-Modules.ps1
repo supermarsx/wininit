@@ -910,11 +910,6 @@ if (& $shouldRun "init-structure") {
             $initContent -match 'Checkpoint-Computer|restore point|Enable-ComputerRestore'
         }
 
-        Test-Assert "init.ps1 has Defender disable/enable" {
-            ($initContent -match 'DisableRealtimeMonitoring.*\$true') -and
-            ($initContent -match 'DisableRealtimeMonitoring.*\$false')
-        }
-
         Test-Assert "init.ps1 parses without errors" {
             $tokens = $null; $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile(

@@ -293,13 +293,6 @@ if (& $shouldRun "init-structure") {
         $initContent -match 'Checkpoint-Computer' -and $initContent -match 'Enable-ComputerRestore'
     }
 
-    Test-Assert "Has Defender disable code" {
-        $initContent -match 'Set-MpPreference\s+-DisableRealtimeMonitoring\s+\$true'
-    }
-
-    Test-Assert "Has Defender re-enable code" {
-        $initContent -match 'Set-MpPreference\s+-DisableRealtimeMonitoring\s+\$false'
-    }
 }
 
 # ============================================================================

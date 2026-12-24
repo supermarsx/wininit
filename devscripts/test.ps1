@@ -700,33 +700,6 @@ if (-not $DryRun -and (& $shouldRun "hosts")) {
 }
 
 # ============================================================================
-# SUITE: Defender Exclusions
-# ============================================================================
-if (-not $DryRun -and (& $shouldRun "defender")) {
-    Start-Suite "Defender Exclusions"
-
-    try {
-        $prefs = Get-MpPreference -ErrorAction Stop
-
-        $expectedPathExclusions = @("C:\vcpkg", "C:\venv", "C:\bin", "C:\apps")
-        foreach ($path in $expectedPathExclusions) {
-            Test-Assert "Defender path exclusion: $path" {
-                $prefs.ExclusionPath -contains $path
-            }
-        }
-
-        $expectedProcExclusions = @("node.exe", "cargo.exe", "gcc.exe", "cl.exe")
-        foreach ($proc in $expectedProcExclusions) {
-            Test-Assert "Defender process exclusion: $proc" {
-                $prefs.ExclusionProcess -contains $proc
-            }
-        }
-    } catch {
-        Test-Assert "Defender preferences accessible" { $false } -FailMessage $_
-    }
-}
-
-# ============================================================================
 # Summary
 # ============================================================================
 $totalTests = $script:Passed + $script:Failed + $script:Skipped + $script:Warnings

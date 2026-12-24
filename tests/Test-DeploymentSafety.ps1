@@ -41,6 +41,25 @@ try {
     $tokens = $null; $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseInput($src,[ref]$tokens,[ref]$errors)
     if ($errors.Count) { throw 'init.ps1 parse failed' }
+    # Inspect all built-in module paths, independent of profile or interruption.
+    $sources = @($ast)
+    foreach ($module in (Get-ChildItem (Join-Path $root 'modules') -File -Filter '*.ps1')) {
+        $tokens = $null; $errors = $null
+        $sources += [System.Management.Automation.Language.Parser]::ParseFile(
+            $module.FullName, [ref]$tokens, [ref]$errors)
+        if ($errors.Count) { throw "Cannot parse $($module.Name)" }
+    }
+    foreach ($source in $sources) {
+        $protectionWrites = @($source.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.CommandAst] -and
+                $node.GetCommandName() -match '(^|\\)(Set|Add|Remove)-MpPreference$'
+        }, $true))
+        if ($protectionWrites.Count -ne 0) {
+            throw "Deployment must not change Defender preferences: $($source.Extent.File)"
+        }
+    }
+    Write-Output 'PASS: no direct Defender preference writes in bootstrap or built-in modules.'
     $loop = $ast.Find({param($n) $n -is [System.Management.Automation.Language.ForStatementAst] -and
         $n.Extent.Text.Contains('# --- Resume: skip modules')}, $true)
     if (-not $loop) { throw 'Could not isolate sequential module loop' }
